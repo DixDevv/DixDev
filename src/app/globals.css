@@ -1,0 +1,121 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light theme — luxury white/ink/gold */
+    --background: 40 33% 99%;
+    --foreground: 24 10% 6%;
+    --card: 0 0% 100%;
+    --card-foreground: 24 10% 6%;
+    --primary: 24 10% 6%;
+    --primary-foreground: 40 33% 99%;
+    --accent: 43 51% 54%;
+    --accent-foreground: 24 10% 6%;
+    --muted: 40 12% 95%;
+    --muted-foreground: 24 6% 40%;
+    --border: 30 10% 90%;
+    --ring: 43 51% 54%;
+    --destructive: 0 72% 45%;
+    --radius: 0.9rem;
+  }
+
+  .dark {
+    /* Dark theme — deep ink with warm gold */
+    --background: 24 12% 5%;
+    --foreground: 40 20% 96%;
+    --card: 24 10% 8%;
+    --card-foreground: 40 20% 96%;
+    --primary: 40 20% 96%;
+    --primary-foreground: 24 12% 5%;
+    --accent: 43 55% 58%;
+    --accent-foreground: 24 12% 5%;
+    --muted: 24 8% 14%;
+    --muted-foreground: 40 8% 62%;
+    --border: 24 8% 18%;
+    --ring: 43 55% 58%;
+    --destructive: 0 62% 52%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "ss01", "cv01";
+  }
+  /* Arabic (RTL) uses Cairo for both body and headings for a cohesive look. */
+  [dir="rtl"] body,
+  [dir="rtl"] {
+    font-family: var(--font-cairo), system-ui, sans-serif;
+  }
+  [dir="rtl"] h1,
+  [dir="rtl"] h2,
+  [dir="rtl"] h3,
+  [dir="rtl"] h4 {
+    font-family: var(--font-cairo), system-ui, sans-serif;
+  }
+  h1, h2, h3, h4 {
+    @apply font-serif;
+  }
+  ::selection {
+    @apply bg-gold-500/25 text-foreground;
+  }
+}
+
+@layer components {
+  .glass {
+    @apply bg-card/70 backdrop-blur-xl border border-white/10;
+    box-shadow: 0 8px 32px -12px rgba(12, 10, 9, 0.18);
+  }
+  .dark .glass {
+    @apply bg-white/5 border-white/10;
+  }
+  .glass-nav {
+    @apply bg-background/70 backdrop-blur-xl border-b border-border/60;
+  }
+  .text-gradient-gold {
+    @apply bg-gradient-to-r from-gold-600 via-gold-400 to-gold-600 bg-clip-text text-transparent;
+  }
+  .container-lux {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+  .btn-focus {
+    @apply outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .skeleton {
+    @apply relative overflow-hidden bg-muted;
+  }
+  .skeleton::after {
+    content: "";
+    @apply absolute inset-0 -translate-x-full;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.12),
+      transparent
+    );
+    animation: shimmer 1.6s infinite;
+  }
+}
+
+/* RTL adjustments */
+[dir="rtl"] .flip-rtl {
+  transform: scaleX(-1);
+}

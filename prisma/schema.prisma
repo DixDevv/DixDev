@@ -1,0 +1,281 @@
+// Dix Store — Prisma schema (SQLite for zero-config local dev)
+// Note: SQLite has no native enums or arrays.
+//  - "enum-like" fields are String with documented allowed values.
+//  - list fields (images, tags) are stored as JSON strings.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// Auth & people
+// ----------------------------------------------------------------------------
+
+/// Storefront account holder (shopping side).
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  passwordHash String?
+  phone        String?
+  role         String   @default("customer") // customer
+  wishlist     String   @default("[]") // JSON array of product ids
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  customer Customer?
+  orders   Order[]
+  reviews  Review[]
+}
+
+/// Back-office operator with elevated permissions.
+model Admin {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("admin") // admin | superadmin | manager
+  active       Boolean  @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+/// CRM record — a buyer profile, optionally linked to a User login.
+model Customer {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String
+  phone       String?
+  address     String?
+  city        String?
+  country     String?
+  notes       String?
+  totalSpent  Float    @default(0)
+  orderCount  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id])
+  orders Order[]
+}
+
+// ----------------------------------------------------------------------------
+// Catalog
+// ----------------------------------------------------------------------------
+
+/// Product grouping. Supports one level of nesting via self-relation.
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  image       String?
+  order       Int      @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parentId String?
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+
+  products Product[]
+}
+
+/// A sellable item.
+model Product {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique
+  description    String
+  price          Float
+  compareAtPrice Float? // "was" price for showing discounts
+  cost           Float? // internal cost, for margin math
+  sku            String?
+  images         String   @default("[]") // JSON array of image URLs
+  tags           String   @default("[]") // JSON array of tags
+  stock          Int      @default(0)
+  status         String   @default("active") // active | draft | archived
+  featured       Boolean  @default(false)
+  isNew          Boolean  @default(false)
+  isBestSeller   Boolean  @default(false)
+  rating         Float    @default(0) // denormalized average
+  reviewCount    Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id])
+
+  reviews    Review[]
+  orderItems OrderItem[]
+  inventory  Inventory?
+}
+
+// ----------------------------------------------------------------------------
+// Orders
+// ----------------------------------------------------------------------------
+
+/// A placed order. Payment is cash-on-delivery for this build.
+model Order {
+  id            String   @id @default(cuid())
+  orderNumber   String   @unique // human-friendly, e.g. DIX-1042
+  status        String   @default("new") // new | processing | shipping | completed | cancelled
+  paymentMethod String   @default("cod") // cod (cash on delivery)
+  paymentStatus String   @default("pending") // pending | paid | refunded
+
+  // Money snapshot (captured at checkout).
+  subtotal Float @default(0)
+  shipping Float @default(0)
+  discount Float @default(0)
+  total    Float @default(0)
+
+  // Shipping details (denormalized so orders stay intact if profile changes).
+  customerName  String
+  customerEmail String
+  customerPhone String
+  address       String
+  city          String
+  country       String
+  notes         String?
+
+  couponCode String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id])
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+
+  items OrderItem[]
+}
+
+/// Line item within an order. Snapshots price/name at purchase time.
+model OrderItem {
+  id        String @id @default(cuid())
+  name      String
+  image     String?
+  price     Float
+  quantity  Int    @default(1)
+
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+}
+
+// ----------------------------------------------------------------------------
+// Engagement
+// ----------------------------------------------------------------------------
+
+/// Product review left by a shopper.
+model Review {
+  id        String   @id @default(cuid())
+  rating    Int      @default(5) // 1..5
+  title     String?
+  body      String
+  authorName String
+  approved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?   @relation(fields: [userId], references: [id])
+}
+
+/// Discount code.
+model Coupon {
+  id           String    @id @default(cuid())
+  code         String    @unique
+  type         String    @default("percent") // percent | fixed
+  value        Float // percent (0..100) or fixed amount
+  minSubtotal  Float     @default(0)
+  active       Boolean   @default(true)
+  usageLimit   Int? // null = unlimited
+  usageCount   Int       @default(0)
+  expiresAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+// ----------------------------------------------------------------------------
+// Operations, integrations & inventory
+// ----------------------------------------------------------------------------
+
+/// Dropshipping / wholesale source. Kept minimal for the storefront+admin core.
+model Supplier {
+  id        String   @id @default(cuid())
+  name      String
+  contact   String? // email or phone
+  website   String?
+  notes     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// External platform connection (Safqa, Taager, Ecom AI Cloud, Amazon, ...).
+/// Credentials live in `config` as a JSON string; never commit real secrets.
+model Integration {
+  id        String   @id @default(cuid())
+  provider  String   @unique // safqa | taager | ecom-ai-cloud | amazon-affiliate
+  label     String
+  enabled   Boolean  @default(false)
+  config    String   @default("{}") // JSON string of provider-specific settings
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Per-product stock ledger. Complements Product.stock with warehouse detail.
+model Inventory {
+  id           String   @id @default(cuid())
+  quantity     Int      @default(0)
+  reserved     Int      @default(0) // held by pending orders
+  lowStockAt   Int      @default(5) // threshold for low-stock alerts
+  location     String? // warehouse / bin
+  supplierRef  String? // supplier SKU or listing id
+  updatedAt    DateTime @updatedAt
+
+  productId String  @unique
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+// ----------------------------------------------------------------------------
+// Site configuration
+// ----------------------------------------------------------------------------
+
+/// Storefront theme + homepage layout. Single active row is expected.
+model ThemeConfig {
+  id            String   @id @default(cuid())
+  name          String   @default("default")
+  primaryColor  String   @default("#0C0A09")
+  accentColor   String   @default("#C8A54B")
+  radius        String   @default("0.9rem")
+  logoUrl       String?
+  heroHeadline  String   @default("Timeless pieces, curated for you")
+  heroSubline   String   @default("A premium marketplace built on craft and care.")
+  heroImage     String?
+  layout        String   @default("[]") // JSON: ordered homepage sections
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+/// Global key/value store for miscellaneous store settings.
+/// Also holds singletons like store name, currency, shipping flat rate.
+model Settings {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String // JSON string
+  updatedAt DateTime @updatedAt
+}
